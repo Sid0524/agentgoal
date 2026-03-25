@@ -1,0 +1,124 @@
+@import url("https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap");
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  font-family: "IBM Plex Sans", sans-serif;
+  color: #10212b;
+  background: #f2fbfa;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+.font-heading {
+  font-family: "Sora", sans-serif;
+}
+
+/* Theme skins */
+:root[data-theme="corporate"] {
+  --gm-bg-from: #f2fbfa;
+  --gm-bg-via: #f7fdfc;
+  --gm-bg-to: #ffeedd;
+  --gm-header-bg: #10212b;
+  --gm-header-fg: rgba(255, 255, 255, 0.92);
+  --gm-accent: #0ea5a6;
+  --gm-panel: rgba(255, 255, 255, 0.86);
+  --gm-surface: #ffffff;
+  --gm-muted: #eef6f6;
+  --gm-text: #10212b;
+  --gm-subtext: rgba(16, 33, 43, 0.7);
+  --gm-border: rgba(16, 33, 43, 0.12);
+  --gm-border-strong: rgba(16, 33, 43, 0.18);
+  --gm-danger: #dc2626;
+  --gm-warning: #f97316;
+}
+
+:root[data-theme="hacker"] {
+  --gm-bg-from: #020409;
+  --gm-bg-via: #060b14;
+  --gm-bg-to: #040a07;
+  --gm-header-bg: #01060a;
+  --gm-header-fg: rgba(195, 255, 214, 0.95);
+  --gm-accent: #22c55e;
+  --gm-panel: rgba(2, 10, 8, 0.78);
+  --gm-surface: rgba(3, 12, 10, 0.88);
+  --gm-muted: rgba(6, 24, 18, 0.85);
+  --gm-text: rgba(195, 255, 214, 0.95);
+  --gm-subtext: rgba(195, 255, 214, 0.72);
+  --gm-border: rgba(34, 197, 94, 0.22);
+  --gm-border-strong: rgba(34, 197, 94, 0.35);
+  --gm-danger: #ef4444;
+  --gm-warning: #f59e0b;
+}
+
+:root[data-theme="startup"] {
+  --gm-bg-from: #f7f2ff;
+  --gm-bg-via: #fff4fe;
+  --gm-bg-to: #f3fbff;
+  --gm-header-bg: #1a0b2e;
+  --gm-header-fg: rgba(255, 255, 255, 0.92);
+  --gm-accent: #7c3aed;
+  --gm-panel: rgba(255, 255, 255, 0.82);
+  --gm-surface: rgba(255, 255, 255, 0.92);
+  --gm-muted: rgba(243, 232, 255, 0.92);
+  --gm-text: #1a0b2e;
+  --gm-subtext: rgba(26, 11, 46, 0.7);
+  --gm-border: rgba(124, 58, 237, 0.18);
+  --gm-border-strong: rgba(124, 58, 237, 0.28);
+  --gm-danger: #dc2626;
+  --gm-warning: #f97316;
+}
+
+/* Make Tailwind's app palette theme-aware by overriding the key utility classes we use. */
+.bg-surface {
+  background-color: var(--gm-surface) !important;
+}
+.bg-mist {
+  background-color: var(--gm-muted) !important;
+}
+.bg-ink {
+  background-color: var(--gm-header-bg) !important;
+}
+.bg-ocean {
+  background-color: var(--gm-accent) !important;
+}
+.text-ocean {
+  color: var(--gm-accent) !important;
+}
+.text-ink {
+  color: var(--gm-text) !important;
+}
+.text-ink\/70 {
+  color: var(--gm-subtext) !important;
+}
+.text-ink\/80 {
+  color: color-mix(in srgb, var(--gm-text) 82%, transparent) !important;
+}
+.text-ink\/90 {
+  color: color-mix(in srgb, var(--gm-text) 92%, transparent) !important;
+}
+.border-ink\/10 {
+  border-color: var(--gm-border) !important;
+}
+.border-ink\/15 {
+  border-color: var(--gm-border) !important;
+}
+.border-ink\/20 {
+  border-color: var(--gm-border-strong) !important;
+}
+
+/* Improve base page text for dark themes */
+body {
+  color: var(--gm-text);
+  background: var(--gm-bg-from);
+}
+
+@media print {
+  .no-print {
+    display: none;
+  }
+}

@@ -9,11 +9,31 @@ from langgraph.graph import END, START, StateGraph
 
 from agents.decomposer import decompose_goal
 from agents.executor import TaskExecutor
+from agents.templates.template_manager import get_template_manager
 from memory.state import AgentRunState
 from tools.llm_tool import LLMTool
 from tools.registry import ToolRegistry
 from utils.db import insert_log, insert_run, insert_task, update_run_output
-from utils.prompts import FINAL_OUTPUT_PROMPT, GOAL_INTERPRET_PROMPT
+from utils.prompts import FINAL_OUTPUT_PROMPT, FINAL_OUTPUT_PROMPT_WITH_SECTIONS, GOAL_INTERPRET_PROMPT
+
+
+def _decomp_type_to_tier(decomp_type: str) -> str:
+    """Map execution label to a human-readable tier string for trace logging."""
+    return {
+        "PREDEFINED_SKILL": "TIER_1",
+        "LEARNED_SKILL": "TIER_2/3",
+        "EXPLORATORY": "EXPLORATORY",
+    }.get(decomp_type, decomp_type)
+
+
+def _avg_quality(results: dict) -> float:
+    """Average quality score across all task results (default 7 if missing)."""
+    scores = [
+        r.get("quality", {}).get("quality_score", 7)
+        for r in results.values()
+        if isinstance(r, dict)
+    ]
+    return sum(scores) / len(scores) if scores else 7.0
 
 
 class GraphState(TypedDict):
@@ -74,17 +94,33 @@ class GoalMindPlanner:
 
     async def decompose_tasks(self, state: GraphState) -> GraphState:
         run_state = state["run_state"]
-        run_state.tasks = await decompose_goal(self.llm_tool, run_state.normalized_goal)
 
+        # decompose_goal returns (tasks, decomp_type, template_name, output_sections, similarity)
+        tasks, decomp_type, template_name, output_sections, similarity = await decompose_goal(
+            self.llm_tool, run_state.normalized_goal
+        )
+        run_state.tasks = tasks
+        run_state.decomposition_type = decomp_type
+        run_state.template_name = template_name
+        run_state.output_sections = output_sections
+        run_state.similarity_score = similarity
+
+        tier = _decomp_type_to_tier(decomp_type)
+        sim_note = f", similarity={similarity:.2f}" if similarity > 0 else ""
         run_state.add_trace(
             phase="task_decomposition",
-            message="Goal decomposed into actionable tasks",
+            decomposition_type=decomp_type,
+            tier=tier,
+            similarity_score=similarity if similarity > 0 else None,
+            message=f"[{decomp_type}] {len(tasks)} tasks queued via {tier}{sim_note}",
             raw_output=[
                 {
                     "id": task.id,
                     "task": task.task,
                     "depends_on": task.depends_on,
                     "agent": task.agent,
+                    "decomposition_type": decomp_type,
+                    "tier": tier,
                 }
                 for task in run_state.tasks
             ],
@@ -126,19 +162,52 @@ class GoalMindPlanner:
             for task_id, result in run_state.results.items()
         }
 
+        # Choose prompt based on whether a template provided explicit sections.
+        if run_state.output_sections:
+            sections_list = ", ".join(run_state.output_sections)
+            # Build a placeholder hint so the LLM knows the expected shape.
+            sections_placeholder = ", ".join(
+                f'"{s}": "..."' for s in run_state.output_sections
+            )
+            prompt = FINAL_OUTPUT_PROMPT_WITH_SECTIONS.format(
+                goal=run_state.normalized_goal,
+                sections_list=sections_list,
+                sections_placeholder=sections_placeholder,
+                task_outputs=outputs,
+            )
+            # Build a fallback dict keyed on template sections.
+            section_results = list(outputs.values())
+            fallback_sections = {
+                sec: section_results[i].get("result", "Pending") if i < len(section_results) else "Pending"
+                for i, sec in enumerate(run_state.output_sections)
+            }
+        else:
+            prompt = FINAL_OUTPUT_PROMPT.format(
+                goal=run_state.normalized_goal, task_outputs=outputs
+            )
+            fallback_sections = {
+                "Market Analysis": outputs.get("1", {}).get("result", "Pending"),
+                "Competitors": outputs.get("2", {}).get("result", []),
+                "SWOT": outputs.get("3", {}).get("result", {}),
+                "Revenue Model": outputs.get("4", {}).get("result", "Pending"),
+                "Recommendation": outputs.get("5", {}).get("result", "Pending"),
+            }
+
         final_output = await self.llm_tool.complete_json(
-            FINAL_OUTPUT_PROMPT.format(goal=run_state.normalized_goal, task_outputs=outputs),
+            prompt,
             fallback={
                 "summary": "Goal analyzed with autonomous planning and iterative refinement.",
-                "sections": {
-                    "Market Analysis": outputs.get("1", {}).get("result", "Pending"),
-                    "Competitors": outputs.get("2", {}).get("result", []),
-                    "SWOT": outputs.get("3", {}).get("result", {}),
-                    "Revenue Model": outputs.get("4", {}).get("result", "Pending"),
-                    "Recommendation": outputs.get("5", {}).get("result", "Pending"),
-                },
+                "sections": fallback_sections,
             },
         )
+
+        # Attach decomposition metadata so the frontend can display it clearly.
+        final_output["decomposition"] = {
+            "type": run_state.decomposition_type,
+            "tier": _decomp_type_to_tier(run_state.decomposition_type),
+            "template": run_state.template_name,
+            "similarity_score": run_state.similarity_score if run_state.similarity_score > 0 else None,
+        }
 
         run_state.final_output = final_output
         run_state.add_trace(
@@ -146,6 +215,19 @@ class GoalMindPlanner:
             message="Structured output generated",
             refined_output=final_output,
         )
+
+        # Optional: fire-and-forget template evolution for low-quality LEARNED_SKILL runs.
+        if run_state.decomposition_type == "LEARNED_SKILL" and run_state.template_name:
+            avg_q = _avg_quality(run_state.results)
+            if avg_q < 6:
+                asyncio.ensure_future(
+                    get_template_manager().evolve_template(
+                        self.llm_tool,
+                        run_state.template_name,
+                        f"avg_quality={avg_q:.1f}; results={list(run_state.results.keys())}",
+                    )
+                )
+
         return {"run_state": run_state}
 
     def _persist_run(self, run_id: str, final_state: AgentRunState) -> None:

@@ -10,6 +10,37 @@ from tools.registry import ToolRegistry
 from utils.prompts import SELF_REFLECTION_PROMPT
 
 
+def _extract_constraints(goal: str) -> dict[str, str]:
+    """Extract execution constraints from the goal text. Pure heuristic, zero latency.
+
+    Detected dimensions: budget (low/high), geography, team_size (solo/small).
+    These are injected into LLM task prompts so the agent adapts its advice
+    without permanently modifying the template structure.
+    """
+    lower = goal.lower()
+    constraints: dict[str, str] = {}
+
+    # Budget
+    if any(w in lower for w in ["budget", "low cost", "cheap", "affordable", "bootstrap"]):
+        constraints["budget"] = "low"
+    elif any(w in lower for w in ["enterprise", "premium", "no budget constraint", "well funded"]):
+        constraints["budget"] = "high"
+
+    # Geography — first match wins
+    for region in ["india", "us", "uk", "europe", "asia", "africa", "global", "local", "regional"]:
+        if region in lower:
+            constraints["geography"] = region
+            break
+
+    # Team size
+    if any(w in lower for w in ["solo", "alone", "just me", "single founder", "by myself"]):
+        constraints["team_size"] = "solo"
+    elif any(w in lower for w in ["small team", "lean team", "2-5 people", "few people"]):
+        constraints["team_size"] = "small"
+
+    return constraints
+
+
 class TaskExecutor:
     def __init__(self, llm_tool: LLMTool, registry: ToolRegistry) -> None:
         self.llm_tool = llm_tool
@@ -61,10 +92,14 @@ class TaskExecutor:
                 "task": task.task,
                 "previous_results": state.results,
             }
+            # Inject any constraints extracted from the goal (budget, geography, team size).
+            # This adapts execution behavior without changing the template permanently.
+            constraints = _extract_constraints(state.normalized_goal)
+            constraint_note = f"\nConstraints to respect: {constraints}" if constraints else ""
             raw_output = await self.llm_tool.complete(
                 prompt=(
                     "You are an expert autonomous agent. Solve the task using provided context.\n"
-                    f"Context: {json.dumps(context)}\n"
+                    f"Context: {json.dumps(context)}{constraint_note}\n"
                     "Return concise but actionable text."
                 ),
                 fallback=f"Draft output for: {task.task}",

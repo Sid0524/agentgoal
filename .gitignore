@@ -24,6 +24,7 @@ frontend/dist/
 # Local DB / artifacts
 backend/*.db
 backend/goalmind.db
+backend/chroma_db/
 
 # Cursor / IDE
 .cursor/

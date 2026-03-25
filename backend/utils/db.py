@@ -62,8 +62,51 @@ def init_db() -> None:
         """
     )
 
+    # Learned templates: persists LLM-generated and static templates as JSON blobs.
+    # ChromaDB holds the vectors; this table holds the full template dicts.
+    # `name` is the shared key between both stores.
+    cursor.execute(
+        """
+        CREATE TABLE IF NOT EXISTS learned_templates (
+            name          TEXT PRIMARY KEY,
+            domain        TEXT NOT NULL,
+            source        TEXT NOT NULL DEFAULT 'llm',
+            template_json TEXT NOT NULL,
+            created_at    TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+        """
+    )
+
     conn.commit()
     conn.close()
+
+
+def upsert_learned_template(
+    name: str, domain: str, source: str, template: dict[str, Any]
+) -> None:
+    """Insert or replace a template in the learned_templates table."""
+    conn = get_connection()
+    conn.execute(
+        """
+        INSERT OR REPLACE INTO learned_templates (name, domain, source, template_json)
+        VALUES (?, ?, ?, ?)
+        """,
+        (name, domain, source, json.dumps(template)),
+    )
+    conn.commit()
+    conn.close()
+
+
+def get_learned_template(name: str) -> dict[str, Any] | None:
+    """Fetch a template by name. Returns the full template dict or None."""
+    conn = get_connection()
+    row = conn.execute(
+        "SELECT template_json FROM learned_templates WHERE name = ?", (name,)
+    ).fetchone()
+    conn.close()
+    if row is None:
+        return None
+    return json.loads(row["template_json"])
 
 
 def insert_run(run_id: str, goal: str, normalized_goal: str) -> None:
